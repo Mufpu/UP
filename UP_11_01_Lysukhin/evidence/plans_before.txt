@@ -1,0 +1,127 @@
+Pager usage is off.
+\echo '################################################################'
+################################################################
+\echo '# ЗАПРОС 1: Q08 — Просроченные незавершённые заказы'
+# ЗАПРОС 1: Q08 — Просроченные незавершённые заказы
+\echo '# (фильтр по status IN (...) AND planned_complete_at < CURRENT_DATE)'
+# (фильтр по status IN (...) AND planned_complete_at < CURRENT_DATE)
+\echo '# Связанный индекс: I03 (status, planned_complete_at)'
+# Связанный индекс: I03 (status, planned_complete_at)
+\echo '################################################################'
+################################################################
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT
+    o.order_id,
+    o.received_at,
+    o.planned_complete_at,
+    o.status,
+    CURRENT_DATE - o.planned_complete_at AS days_overdue
+FROM sc.orders o
+WHERE o.status IN ('received', 'in_progress')
+  AND o.planned_complete_at IS NOT NULL
+  AND o.planned_complete_at < CURRENT_DATE
+ORDER BY o.planned_complete_at;
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=531.95..541.80 rows=3942 width=34) (actual time=1.765..1.924 rows=3954 loops=1)
+   Output: order_id, received_at, planned_complete_at, status, ((CURRENT_DATE - planned_complete_at))
+   Sort Key: o.planned_complete_at
+   Sort Method: quicksort  Memory: 313kB
+   Buffers: shared hit=163
+   ->  Bitmap Heap Scan on sc.orders o  (cost=51.63..296.52 rows=3942 width=34) (actual time=0.140..1.088 rows=3954 loops=1)
+         Output: order_id, received_at, planned_complete_at, status, (CURRENT_DATE - planned_complete_at)
+         Recheck Cond: ((o.status)::text = ANY ('{received,in_progress}'::text[]))
+         Filter: ((o.planned_complete_at IS NOT NULL) AND (o.planned_complete_at < CURRENT_DATE))
+         Rows Removed by Filter: 56
+         Heap Blocks: exact=155
+         Buffers: shared hit=160
+         ->  Bitmap Index Scan on idx_orders_status  (cost=0.00..50.65 rows=4010 width=0) (actual time=0.110..0.111 rows=4010 loops=1)
+               Index Cond: ((o.status)::text = ANY ('{received,in_progress}'::text[]))
+               Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=179
+ Planning Time: 0.413 ms
+ Execution Time: 2.098 ms
+(19 rows)
+
+\echo ''
+
+\echo '################################################################'
+################################################################
+\echo '# ЗАПРОС 2: Q01 — Активные заказы за период'
+# ЗАПРОС 2: Q01 — Активные заказы за период
+\echo '# (фильтр по status IN (...) AND received_at в диапазоне)'
+# (фильтр по status IN (...) AND received_at в диапазоне)
+\echo '# Связанный индекс: I01 (received_at)'
+# Связанный индекс: I01 (received_at)
+\echo '################################################################'
+################################################################
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE)
+SELECT
+    o.order_id,
+    o.received_at,
+    o.planned_complete_at,
+    o.status,
+    o.problem_desc
+FROM sc.orders o
+WHERE o.status IN ('received', 'in_progress')
+  AND o.received_at >= '2025-06-01'::timestamptz
+  AND o.received_at <  '2025-12-01'::timestamptz
+ORDER BY o.received_at DESC;
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=326.13..328.64 rows=1004 width=69) (actual time=0.802..0.841 rows=997 loops=1)
+   Output: order_id, received_at, planned_complete_at, status, problem_desc
+   Sort Key: o.received_at DESC
+   Sort Method: quicksort  Memory: 110kB
+   Buffers: shared hit=163
+   ->  Bitmap Heap Scan on sc.orders o  (cost=50.90..276.07 rows=1004 width=69) (actual time=0.111..0.605 rows=997 loops=1)
+         Output: order_id, received_at, planned_complete_at, status, problem_desc
+         Recheck Cond: ((o.status)::text = ANY ('{received,in_progress}'::text[]))
+         Filter: ((o.received_at >= '2025-06-01 00:00:00+00'::timestamp with time zone) AND (o.received_at < '2025-12-01 00:00:00+00'::timestamp with time zone))
+         Rows Removed by Filter: 3013
+         Heap Blocks: exact=155
+         Buffers: shared hit=160
+         ->  Bitmap Index Scan on idx_orders_status  (cost=0.00..50.65 rows=4010 width=0) (actual time=0.077..0.077 rows=4010 loops=1)
+               Index Cond: ((o.status)::text = ANY ('{received,in_progress}'::text[]))
+               Buffers: shared hit=5
+ Planning:
+   Buffers: shared hit=22
+ Planning Time: 0.097 ms
+ Execution Time: 0.884 ms
+(19 rows)
+
+\echo ''
+
+\echo '################################################################'
+################################################################
+\echo '# Сводка по существующим индексам схемы sc'
+# Сводка по существующим индексам схемы sc
+\echo '################################################################'
+################################################################
+SELECT
+    tablename  AS table_name,
+    indexname  AS index_name,
+    indexdef   AS definition
+FROM pg_indexes
+WHERE schemaname = 'sc'
+ORDER BY tablename, indexname;
+ table_name  |            index_name            |                                                definition                                                 
+-------------+----------------------------------+-----------------------------------------------------------------------------------------------------------
+ clients     | clients_email_unique             | CREATE UNIQUE INDEX clients_email_unique ON sc.clients USING btree (email)
+ clients     | clients_pkey                     | CREATE UNIQUE INDEX clients_pkey ON sc.clients USING btree (client_id)
+ devices     | devices_pkey                     | CREATE UNIQUE INDEX devices_pkey ON sc.devices USING btree (device_id)
+ devices     | devices_serial_unique            | CREATE UNIQUE INDEX devices_serial_unique ON sc.devices USING btree (serial_number)
+ devices     | idx_devices_client_id            | CREATE INDEX idx_devices_client_id ON sc.devices USING btree (client_id)
+ employees   | employees_pkey                   | CREATE UNIQUE INDEX employees_pkey ON sc.employees USING btree (employee_id)
+ order_items | idx_order_items_service_id       | CREATE INDEX idx_order_items_service_id ON sc.order_items USING btree (service_id)
+ order_items | order_items_order_service_unique | CREATE UNIQUE INDEX order_items_order_service_unique ON sc.order_items USING btree (order_id, service_id)
+ order_items | order_items_pkey                 | CREATE UNIQUE INDEX order_items_pkey ON sc.order_items USING btree (order_item_id)
+ orders      | idx_orders_device_id             | CREATE INDEX idx_orders_device_id ON sc.orders USING btree (device_id)
+ orders      | idx_orders_employee_id           | CREATE INDEX idx_orders_employee_id ON sc.orders USING btree (employee_id)
+ orders      | idx_orders_status                | CREATE INDEX idx_orders_status ON sc.orders USING btree (status)
+ orders      | orders_pkey                      | CREATE UNIQUE INDEX orders_pkey ON sc.orders USING btree (order_id)
+ services    | services_name_key                | CREATE UNIQUE INDEX services_name_key ON sc.services USING btree (name)
+ services    | services_pkey                    | CREATE UNIQUE INDEX services_pkey ON sc.services USING btree (service_id)
+(15 rows)
+
